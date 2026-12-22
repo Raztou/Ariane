@@ -651,7 +651,7 @@ function csvDate(s){
 }
 function parseCsv(text,todayD){
   const res={rows:[],skipped:[],sep:';',header:false,dups:0,error:''};
-  const lines=String(text==null?'':text).replace(/^\uFEFF/,'').split(/\r\n|\n|\r/).filter(l=>l.trim()!=='');
+  const lines=String(text==null?'':text).replace(/^\uFEFF/,'').split(/\r\n|\n|\r/).map(l=>/^\s*#\s*date\b/i.test(l)?l.replace(/^\s*#\s*/,''):l).filter(l=>l.trim()!==''&&!/^\s*#/.test(l));
   if(!lines.length){res.error='Le texte est vide.';return res}
   const f=lines.slice(0,3).join('\n'),has=ch=>f.indexOf(ch)>=0;
   const sep=has(';')?';':has('\t')?'\t':',';
@@ -684,7 +684,7 @@ function parseCsv(text,todayD){
       if(!(fv>=2&&fv<=70)){res.skipped.push({line:ln,reason:'masse grasse invalide (entre 2 et 70 %)'});continue}
       fat=Math.round(fv*10)/10;
     }
-    if(byDate[d])res.dups++;
+    if(byDate[d]){res.dups++;if(fat==null)fat=byDate[d].fat}
     byDate[d]={d:d,kg:Math.round(kg*10)/10,fat:fat};
   }
   res.rows=Object.keys(byDate).sort().map(k=>byDate[k]);
@@ -1235,7 +1235,7 @@ function viewSettings(){
     '<section class="card"><h2>Données</h2>'+
     '<div class="acts-row"><button class="btn small danger" data-action="wipe" id="b-wipe">Tout effacer</button></div>'+
     '<p class="muted small">Efface toutes les missions et l’historique de cet appareil.</p></section>'+
-    '<section class="card"><h2>À propos</h2><p class="muted small">Life Balance · version 0.7. Le score d’humeur est calculé ainsi : poids des missions obligatoires faites ÷ poids des missions prévues. Poids : faible 1, moyenne 2, élevée 4. Les facultatives comptent en bonus et ne pénalisent jamais. Les missions reportées sont retirées du calcul, et un jour de repos garde le personnage au moins satisfait.</p></section>';
+    '<section class="card"><h2>À propos</h2><p class="muted small">Life Balance · version 0.7.1. Le score d’humeur est calculé ainsi : poids des missions obligatoires faites ÷ poids des missions prévues. Poids : faible 1, moyenne 2, élevée 4. Les facultatives comptent en bonus et ne pénalisent jamais. Les missions reportées sont retirées du calcul, et un jour de repos garde le personnage au moins satisfait.</p></section>';
 }
 
 /* ---------- Corps : poids et sport ---------- */
@@ -2163,7 +2163,7 @@ function csvCard(){
   }
   return '<section class="card"><h2>Import et export (CSV)</h2><p class="muted small">Pour reprendre ton historique depuis un tableur, une autre appli ou une balance connectée. Colonnes : date, poids (kg) et, si tu veux, masse grasse (%).</p>'+
     '<h3 class="small" style="font-weight:600">Exporter</h3><div class="acts-row"><button type="button" class="btn small" data-action="csv-copy">Copier le CSV</button><button type="button" class="btn small ghost" data-action="csv-download">Télécharger</button></div><textarea id="csv-out" class="csv-ta" rows="4" readonly hidden aria-label="CSV à copier"></textarea>'+
-    '<h3 class="small" style="font-weight:600">Importer</h3><div class="fld"><label for="csv-file">Choisir un fichier .csv</label><input id="csv-file" type="file" accept=".csv,text/csv,text/plain"></div>'+
+    '<h3 class="small" style="font-weight:600">Importer</h3><div class="fld"><label for="csv-file">Choisir un fichier .csv</label><input id="csv-file" type="file"></div>'+
     '<div class="fld"><label for="csv-in">Ou coller le contenu ici</label><textarea id="csv-in" class="csv-ta" rows="4" placeholder="date;poids;masse grasse&#10;2026-12-01;78,4;18,2">'+esc(csvText)+'</textarea></div>'+
     '<div class="acts-row"><button type="button" class="btn small" data-action="csv-read">Vérifier avant d’importer</button></div>'+prev+
     '<p class="muted small">Les dates peuvent s’écrire 2026-12-01 ou 01/12/2026. Une pesée déjà présente à la même date est mise à jour, et sa masse grasse est conservée si le fichier n’en donne pas. Rien n’est importé avant ta confirmation.</p></section>';
@@ -2188,6 +2188,8 @@ function csvCheck(text){
   const r=parseCsv(text,today());
   r.plan=r.error?null:planImport(S.weights,r.rows);
   csvPrev=r;render();
+  toast(r.error?'Fichier lu, mais illisible : voir le message':'Fichier lu : '+r.rows.length+' pesée'+(r.rows.length>1?'s':'')+' trouvée'+(r.rows.length>1?'s':'')+'. Vérifie puis importe.');
+  const pv=document.querySelector('.csv-prev,.err');if(pv&&pv.scrollIntoView)pv.scrollIntoView({block:'center'});
 }
 function csvApply(){
   if(!csvPrev||csvPrev.error)return;
@@ -2200,7 +2202,7 @@ function csvFile(inp){
   const f=inp.files&&inp.files[0];if(!f)return;
   if(f.size>2e6){toast('Fichier trop gros (2 Mo maximum)');inp.value='';return}
   const rd=new FileReader();
-  rd.onload=function(){csvCheck(String(rd.result||''))};
+  rd.onload=function(){csvCheck(String(rd.result||''))};inp.value='';
   rd.onerror=function(){toast('Lecture du fichier impossible')};
   rd.readAsText(f);
 }
