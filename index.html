@@ -7,7 +7,7 @@
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Life Balance</title>
-<meta name="claude:search" content="Application personnelle en français pour organiser son quotidien : un personnage humanoïde change d'humeur selon les missions faites, pondérées par importance. Suivi du poids et de la masse grasse (courbe lissée, import et export CSV), séances de sport avec étapes, séries et programmes modifiables, journal alimentaire avec calories et macros. Missions à glisser pour reporter ou supprimer, blocs de page déplaçables. Cinq onglets, fond bleu nuit, installable sur téléphone. Proche d'une liste de tâches ludique ou d'un suivi d'habitudes.">
+<meta name="claude:search" content="Application personnelle en français pour organiser son quotidien : un personnage humanoïde change d'humeur selon les missions faites, pondérées par importance. Suivi du poids et de la masse grasse (courbe lissée, import et export CSV), séances de sport avec étapes, séries et programmes modifiables, journal alimentaire avec calories et macros. Missions à cocher d’un appui, à glisser pour reporter ou supprimer (corbeille 30 jours), blocs de page déplaçables. Cinq onglets, fond bleu nuit, installable sur téléphone. Proche d'une liste de tâches ludique ou d'un suivi d'habitudes.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#0d1230">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -269,6 +269,23 @@ details.sets-box summary{color:var(--accent);font-size:.85rem;font-weight:600;pa
 .prog-row{display:flex;flex-direction:column;gap:8px}
 .menu-list{display:flex;flex-direction:column;gap:10px}
 #sheet5,#sheet6{position:fixed;inset:0;z-index:20}
+.chip.warn{background:var(--warn);border-color:var(--warn);color:#fff;font-weight:600}
+.unchk{display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+.daynav button.lbl{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:4px 0;border-radius:12px}
+.daynav .lbl strong{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.cal-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.cal-nav strong{font-family:var(--font-display);font-weight:600}
+.cal button.cd{border:0;font:inherit;cursor:pointer;position:relative}
+.cal button.cd:disabled{cursor:default}
+.cal .cd.out{opacity:.4}
+.cal .cd.sel{outline:2px solid var(--fg);outline-offset:1px}
+.mcal .cd{background:var(--surface-2);color:var(--fg)}
+.mcal .cd.has::after{content:"";position:absolute;bottom:4px;width:5px;height:5px;border-radius:50%;background:var(--muted)}
+.mcal .cd.full{background:var(--accent);color:var(--ink);font-weight:700}
+.mcal .cd.full::after{background:var(--ink)}
+.daydet{display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.tr-acts{display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+#sheet7{position:fixed;inset:0;z-index:20}
 </style>
 
 </head>
@@ -386,6 +403,10 @@ details.sets-box summary{color:var(--accent);font-size:.85rem;font-weight:600;pa
 <div id="sheet6" hidden>
   <div class="scrim" data-action="close6"></div>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mn-title"><div id="mn-body"></div></div>
+</div>
+<div id="sheet7" hidden>
+  <div class="scrim" data-action="close7"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="tr-title"><div id="tr-body"></div></div>
 </div>
 <div id="tm-pill" role="timer" hidden><span id="tm-l">Repos</span><strong id="tm-t">0:00</strong><button type="button" data-action="tm-add" aria-label="Ajouter 15 secondes">+15 s</button><button type="button" data-action="tm-stop" aria-label="Arrêter le chrono">×</button></div>
 <div id="toast" role="status" hidden></div>
@@ -772,6 +793,34 @@ function swipeAction(dx,width){
 function typeChoices(hide,cur){
   return ['simple'].concat(['weigh','workout','metric'].filter(k=>(hide||[]).indexOf(k)<0||k===cur));
 }
+/* --- V0.7 : calendrier mensuel, corbeille, agrégats --- */
+const TRASH_DAYS=30;
+function monthGrid(ym,todayD){
+  const first=ym+'-01',start=weekStart(first),weeks=[];
+  for(let w=0;w<6;w++){
+    const row=[];
+    for(let k=0;k<7;k++){const d=addDays(start,w*7+k);row.push({d:d,inMonth:d.slice(0,7)===ym,today:d===todayD,future:d>todayD})}
+    weeks.push(row);
+  }
+  while(weeks.length>4&&!weeks[weeks.length-1].some(c=>c.inMonth))weeks.pop();
+  return weeks;
+}
+function shiftMonth(ym,n){
+  const t=(+ym.slice(0,4))*12+(+ym.slice(5,7)-1)+n;
+  return Math.floor(t/12)+'-'+pad(t%12+1);
+}
+function purgeTrash(tr,todayD){return tr.filter(x=>dnum(todayD)-dnum(x.at)<TRASH_DAYS)}
+function trashDaysLeft(at,todayD){return Math.max(0,TRASH_DAYS-(dnum(todayD)-dnum(at)))}
+function normTrash(a,todayD){
+  if(!Array.isArray(a))return [];
+  const ok=a.filter(x=>x&&x.task&&typeof x.task==='object'&&typeof x.task.id==='string'&&typeof x.task.title==='string'&&typeof x.at==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x.at)).map(x=>({task:x.task,at:x.at})).slice(0,200);
+  return purgeTrash(ok,todayD);
+}
+function dayAgg(es,kind){
+  const m={};
+  es.forEach(e=>{m[e.d]=m[e.d]===undefined?e.v:(kind==='workout'?m[e.d]+e.v:Math.max(m[e.d],e.v))});
+  return Object.keys(m).sort().map(d=>({d:d,v:Math.round(m[d]*10)/10}));
+}
 /*END LOGIC*/
 
 const KEY='lifebalance.v1';
@@ -790,6 +839,7 @@ const ICON={
   bowl:'<path d="M3 11h18a9 9 0 0 1-18 0z"/><path d="M8 7c0-2 2-2 2-4M13 7c0-2 2-2 2-4"/>',
   chart:'<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>',
   sliders:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  cal:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
   move:'<path d="M12 3v18"/><path d="M8 7l4-4 4 4"/><path d="M8 17l4 4 4-4"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
   left:'<path d="M15 5l-7 7 7 7"/>',
@@ -936,13 +986,14 @@ function charSVG(idx,mini){
 /* ---------- Données ---------- */
 let S=null, storageOK=true, view='home', selDay=today(), editing=null, lastIdx=null;
 let cust=false, csvText='', csvPrev=null, pgDraft=null, pgEditing=null, menuCtx=null, suppressUntil=0;
+let uncheck=null, unT=null, missCal=false, missYM=null, calYM=null, calDay=null, spRng='90', spShown=6, spSessN=20, exShown=5;
 
 function mk(title,importance,optional,repeat,note){
   return {id:uid(),title:title,importance:importance,optional:optional,repeat:repeat,date:today(),time:'',note:note||'',status:{},example:true,type:'simple',act:'Musculation',steps:[],stepsDone:{},metric:null};
 }
 function seed(){
   const stp=(t,g,i)=>({id:'s'+i+uid().slice(-4),title:t,target:g});
-  return {v:1,rest:{},char:{f:2,m:1,pal:0,auto:true,ref:null,seen:null},weights:[],workouts:[],records:[],foods:[],meals:[],recipes:[],sets:[],timer:{rest:90},nut:{goal:{kcal:null,p:null,g:null,l:null}},goal:{type:'lose',kg:null},layout:{},hideTypes:[],programs:defaultPrograms(),wk:3,tasks:[
+  return {v:1,rest:{},char:{f:2,m:1,pal:0,auto:true,ref:null,seen:null},weights:[],workouts:[],records:[],foods:[],meals:[],recipes:[],sets:[],timer:{rest:90},nut:{goal:{kcal:null,p:null,g:null,l:null}},goal:{type:'lose',kg:null},layout:{},hideTypes:[],programs:defaultPrograms(),trash:[],wk:3,tasks:[
     mk('Faire la vaisselle',1,false,'daily'),
     mk("Ranger l'appartement",2,false,'none'),
     mk('Envoyer le dossier administratif',3,false,'none'),
@@ -969,6 +1020,7 @@ function normalize(o){
   out.layout=normLayout(o&&o.layout);
   out.hideTypes=(o&&Array.isArray(o.hideTypes)?o.hideTypes:[]).filter(k=>['weigh','workout','metric'].indexOf(k)>=0);
   out.programs=normPrograms(o&&o.programs)||defaultPrograms();
+  out.trash=normTrash(o&&o.trash,today());
   const isD=x=>/^\d{4}-\d{2}-\d{2}$/.test(x||'');
   for(const w of ((o&&Array.isArray(o.weights))?o.weights:[])){
     if(w&&isD(w.d)&&+w.kg>=20&&+w.kg<=400){const fat=(w.fat!=null&&+w.fat>=2&&+w.fat<=70)?Math.round(+w.fat*10)/10:null;out.weights=upsertWeight(out.weights,w.d,Math.round(+w.kg*10)/10,w.ex,Object.assign(fat!==null?{fat:fat}:{},typeof w.t==='string'&&w.t?{t:w.t}:{}));}
@@ -1057,12 +1109,14 @@ function taskRow(t,d){
   else if(t.type==='workout'){const n=t.steps.length,k=((t.stepsDone||{})[d]||[]).length;chips.push('<span class="chip">Séance'+(n?' · '+k+'/'+n+' étapes':'')+'</span>')}
   const li=(linked&&st==='done')?linkInfo(t,d):'';
   if(li)chips.push('<span class="chip on">'+esc(li)+'</span>');
-  const extra=st==='skipped'?'<button class="link-btn" data-action="unskip" data-id="'+t.id+'" data-date="'+d+'">Reprendre</button>':'';
-  const lbl=linked?(st==='done'?'Voir ou modifier la saisie : ':'Saisir puis valider : '):(st==='done'?'Marquer comme non faite : ':'Marquer comme faite : ');
+  let extra=st==='skipped'?'<button class="link-btn" data-action="unskip" data-id="'+t.id+'" data-date="'+d+'">Reprendre</button>':'';
+  const pend=uncheck&&uncheck.id===t.id&&uncheck.d===d&&st==='done';
+  if(pend){chips.unshift('<span class="chip warn">'+(linked?'Décocher et retirer la saisie ?':'Décocher ?')+'</span>');extra='<span class="unchk"><button class="btn small danger" data-action="uncheck-yes" data-id="'+t.id+'" data-date="'+d+'">Décocher</button><button class="link-btn" data-action="uncheck-no">Non</button></span>'}
+  const lbl=st==='done'?'Décocher : ':(linked?'Saisir puis valider : ':'Marquer comme faite : ');
   const rep=t.repeat!=='none';
   return '<div class="swipe" data-id="'+t.id+'" data-date="'+d+'" data-st="'+(st||'')+'"><div class="sw-bg sw-r" aria-hidden="true">'+(rep?'Passer ce jour':'Reporter à demain')+'</div><div class="sw-bg sw-l" aria-hidden="true">'+(rep?'Supprimer la série':'Supprimer')+'</div><div class="task '+(st||'')+'">'+
     '<button class="check" data-action="toggle" data-id="'+t.id+'" data-date="'+d+'" aria-pressed="'+(st==='done')+'" aria-label="'+lbl+esc(t.title)+'"><span class="box">'+(st==='done'?ico('check',16,3.4):'')+'</span></button>'+
-    '<button class="task-main" data-action="edit" data-id="'+t.id+'" data-date="'+d+'"><span class="task-title">'+esc(t.title)+'</span><span class="task-meta">'+pips(t.importance)+chips.join('')+'</span></button>'+
+    '<button class="task-main" data-action="toggle" data-id="'+t.id+'" data-date="'+d+'"><span class="task-title">'+esc(t.title)+'</span><span class="task-meta">'+pips(t.importance)+chips.join('')+'</span></button>'+
     '<span>'+extra+'</span></div></div>';
 }
 function head(title,sub,right){
@@ -1127,10 +1181,10 @@ function viewMissions(){
   const empty=!all.length?'<section class="card"><div class="empty"><p>Rien de prévu ce jour-là.</p><button class="btn small" data-action="new">Ajouter une mission</button></div></section>':'';
   return head('Missions','', '<button class="btn" data-action="new">+ Nouvelle</button>')+
     banners()+exampleBanner()+
-    '<div class="daynav"><button class="icon-btn" data-action="day" data-n="-1" aria-label="Jour précédent">'+ico('left',20)+'</button><div class="lbl"><strong>'+lbl+'</strong><span>'+cap(parseD(d).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'long'}))+'</span></div><button class="icon-btn" data-action="day" data-n="1" aria-label="Jour suivant">'+ico('right',20)+'</button></div>'+
+    '<div class="daynav"><button class="icon-btn" data-action="day" data-n="-1" aria-label="Jour précédent">'+ico('left',20)+'</button><button type="button" class="lbl" data-action="miss-cal" aria-expanded="'+missCal+'" aria-label="Choisir un jour dans le calendrier"><strong>'+ico('cal',16)+lbl+'</strong><span>'+cap(parseD(d).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'long'}))+'</span></button><button class="icon-btn" data-action="day" data-n="1" aria-label="Jour suivant">'+ico('right',20)+'</button></div>'+(missCal?missCalendar():'')+
     '<section class="card daysum" style="--star:'+m.color+'"><div class="mini">'+charSVG(c.idx,true)+'</div><div class="txt"><div class="row-between"><strong>'+m.name+(c.rest?' · repos':'')+'</strong><span class="muted small">'+(c.pct===null?'—':c.pct+' %')+'</span></div><div class="meter"><i style="width:'+(c.pct||0)+'%"></i></div></div></section>'+
     '<div class="acts-row">'+(d!==t0?'<button class="btn ghost small" data-action="today">Revenir à aujourd’hui</button>':'')+'<button class="btn ghost small" data-action="rest" aria-pressed="'+c.rest+'">'+(c.rest?'Jour de repos activé':'Marquer comme jour de repos')+'</button></div>'+
-    empty+sec('À faire',req)+sec('Facultatif',opt)+sec('Faites',done)+sec('Reportées',skip)+(all.length?'<p class="muted small hint">Astuce : glisse une mission vers la droite pour la reporter, vers la gauche pour la supprimer (tu peux annuler). Un appui long ouvre plus d’options.</p>':'');
+    empty+sec('À faire',req)+sec('Facultatif',opt)+sec('Faites',done)+sec('Reportées',skip)+(all.length?'<p class="muted small hint">Astuce : appuie sur une mission pour la cocher (décocher demande une confirmation). Un appui long permet de la modifier, la reporter ou la supprimer. Tu peux aussi glisser vers la droite pour reporter, vers la gauche pour supprimer.</p>':'')+'<div class="acts-row"><button class="btn ghost small" data-action="open-trash">Corbeille'+(S.trash.length?' ('+S.trash.length+')':'')+'</button></div>';
 }
 function viewSoon(icon,title,ver,intro,items){
   return head(title,'')+banners()+
@@ -1172,7 +1226,7 @@ function charCard(){
 function viewSettings(){
   return head('Réglages','', '<button class="icon-btn" data-action="go" data-view="home" aria-label="Retour à l’accueil">'+ico('left',20)+'</button>')+
     banners()+
-    charCard()+typesCard()+
+    charCard()+typesCard()+trashCard()+
     '<section class="card"><h2>Sauvegarde</h2><p class="muted small">Tes données sont enregistrées sur ce téléphone, dans ce navigateur. Fais une sauvegarde de temps en temps pour ne rien perdre.</p>'+
     '<div class="acts-row"><button class="btn small" data-action="copy">Copier la sauvegarde</button><button class="btn small ghost" data-action="download">Télécharger un fichier</button></div>'+
     '<p class="muted small">Le téléchargement fonctionne dans l’appli installée. Sinon, utilise « Copier » et colle le texte dans une note.</p>'+
@@ -1181,7 +1235,7 @@ function viewSettings(){
     '<section class="card"><h2>Données</h2>'+
     '<div class="acts-row"><button class="btn small danger" data-action="wipe" id="b-wipe">Tout effacer</button></div>'+
     '<p class="muted small">Efface toutes les missions et l’historique de cet appareil.</p></section>'+
-    '<section class="card"><h2>À propos</h2><p class="muted small">Life Balance · version 0.6. Le score d’humeur est calculé ainsi : poids des missions obligatoires faites ÷ poids des missions prévues. Poids : faible 1, moyenne 2, élevée 4. Les facultatives comptent en bonus et ne pénalisent jamais. Les missions reportées sont retirées du calcul, et un jour de repos garde le personnage au moins satisfait.</p></section>';
+    '<section class="card"><h2>À propos</h2><p class="muted small">Life Balance · version 0.7. Le score d’humeur est calculé ainsi : poids des missions obligatoires faites ÷ poids des missions prévues. Poids : faible 1, moyenne 2, élevée 4. Les facultatives comptent en bonus et ne pénalisent jamais. Les missions reportées sont retirées du calcul, et un jour de repos garde le personnage au moins satisfait.</p></section>';
 }
 
 /* ---------- Corps : poids et sport ---------- */
@@ -1318,29 +1372,37 @@ function viewSport(){
   const groups=groupLogs(S);
   if(!groups.some(g=>g.key===spSel))spSel=groups.length?groups[0].key:null;
   const g=groups.find(x=>x.key===spSel)||null;
-  const list=S.workouts.slice().sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:0).slice(0,20);
+  const list=S.workouts.slice().sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:0).slice(0,spSessN);
   const weekCard='<section class="card"><div class="head"><h2>Cette semaine</h2><span class="muted small">'+cur.min+' min</span></div><div class="wsum"><div><div class="big">'+cur.count+' <small>/ '+S.wk+' séance'+(S.wk>1?'s':'')+'</small></div><p class="muted small">Objectif : '+S.wk+' par semaine</p></div><div class="stepper" role="group" aria-label="Objectif hebdomadaire"><button class="icon-btn" data-action="wk" data-n="-1" aria-label="Une séance de moins par semaine">−</button><button class="icon-btn" data-action="wk" data-n="1" aria-label="Une séance de plus par semaine">+</button></div></div>'+dotsHtml(cur.count,S.wk)+'<p class="muted small">Toutes les activités comptent : musculation, escalade, course, marche, vélo, natation…</p></section>';
   let prog='',calSec='';
   if(g){
     const es=g.entries,st=statsOf(es),u=g.unit,nf=v=>fmt(v,Math.abs(v%1)>1e-9?1:0);
+    const cut=spRng==='all'?'':addDays(t0,-(+spRng)),esR=cut?es.filter(e=>e.d>=cut):es;
     const delta=st.prev===null?'':(st.last===st.prev?'Identique à la fois précédente.':((st.last>st.prev?'+':'−')+nf(Math.abs(st.last-st.prev))+' '+u+' par rapport à la fois précédente.'));
-    const efs=g.kind==='workout'?es.filter(e=>e.effort).map(e=>({d:e.d,v:e.effort})):[];
-    const recent=es.slice().reverse().slice(0,6).map(e=>{
+    const efs=g.kind==='workout'?esR.filter(e=>e.effort).map(e=>({d:e.d,v:e.effort})):[];
+    const rows=esR.slice().reverse();
+    const recent=rows.slice(0,spShown).map(e=>{
       const left='<strong>'+nf(e.v)+' '+esc(u)+'</strong>'+(e.effort?'<span class="muted small"> · effort '+e.effort+'/10</span>':'');
       if(g.kind==='workout')return '<button class="r wrow" data-action="edit-workout" data-id="'+e.id+'"><span>'+left+'</span><span class="muted small">'+dlabel(e.d)+'</span></button>';
       return '<div class="r"><span>'+left+'</span><span><span class="muted small">'+dlabel(e.d)+'</span> <button class="link-btn" data-action="del-record" data-id="'+e.id+'" aria-label="Supprimer la saisie du '+dshort(e.d)+'">Supprimer</button></span></div>';
     }).join('');
-    prog='<section class="card"><h2>Progression</h2><div class="chips-row" role="group" aria-label="Activité ou mesure">'+groups.map(x=>'<button type="button" class="qb" data-action="sp-sel" data-k="'+esc(x.key)+'" aria-pressed="'+(x.key===spSel)+'">'+esc(x.label)+'</button>').join('')+'</div>'+
+    const more=rows.length>spShown?'<button type="button" class="btn small ghost" data-action="sp-more">Afficher plus ('+(rows.length-spShown)+')</button>':'';
+    const less=spShown>6&&rows.length>6?'<button type="button" class="btn small ghost" data-action="sp-less">Réduire</button>':'';
+    const rangeChips='<div class="chips-row" role="group" aria-label="Période">'+[['30','30 jours'],['90','90 jours'],['365','1 an'],['all','Tout']].map(x=>'<button type="button" class="qb" data-action="sp-range" data-v="'+x[0]+'" aria-pressed="'+(x[0]===spRng)+'">'+x[1]+'</button>').join('')+'</div>';
+    const agg=dayAgg(esR.map(e=>({d:e.d,v:e.v})),g.kind==='workout'?'workout':'record');
+    prog='<section class="card"><h2>Progression</h2><div class="chips-row" role="group" aria-label="Activité ou mesure">'+groups.map(x=>'<button type="button" class="qb" data-action="sp-sel" data-k="'+esc(x.key)+'" aria-pressed="'+(x.key===spSel)+'">'+esc(x.label)+'</button>').join('')+'</div>'+rangeChips+
       '<div class="stat3"><div><strong>'+nf(st.last)+'</strong><span>Dernière ('+esc(u)+')</span></div><div><strong>'+nf(st.best)+'</strong><span>Meilleure</span></div><div><strong>'+nf(st.avg)+'</strong><span>Moyenne</span></div></div>'+
-      '<p class="muted small">'+st.n+' saisie'+(st.n>1?'s':'')+' au total. '+delta+'</p>'+
-      '<div class="chartbox">'+lineChart(es.map(e=>({d:e.d,v:e.v})),u,{label:'Progression : '+g.label})+'</div>'+
+      '<p class="muted small">'+st.n+' saisie'+(st.n>1?'s':'')+' au total'+(cut?', '+esR.length+' sur cette période':'')+'. '+delta+'</p>'+
+      (agg.length?'<div class="chartbox">'+lineChart(agg,u,{label:'Progression : '+g.label})+'</div>':'<p class="muted small">Aucune saisie sur cette période. Choisis « Tout » pour voir tout l’historique.</p>')+
       (efs.length?'<h3 class="small muted" style="font-weight:600">Effort ressenti</h3><div class="chartbox">'+lineChart(efs,'sur 10',{min:0,max:10,label:'Effort ressenti : '+g.label})+'</div>':'')+
-      '<div class="rowlist prog-list">'+recent+'</div></section>';
-    const setAll=new Set(S.workouts.map(w=>w.d).concat(S.records.map(r=>r.d))),setSel=new Set(es.map(e=>e.d));
-    const cal=calendarWeeks(setAll,t0,5);
-    calSec='<section class="card"><div class="head"><h2>Calendrier</h2><span class="muted small">5 dernières semaines</span></div><div class="cal" role="img" aria-label="Calendrier des 5 dernières semaines. Les jours colorés sont ceux où tu as fait : '+esc(g.label)+'.">'+['L','M','M','J','V','S','D'].map(x=>'<span class="cw" aria-hidden="true">'+x+'</span>').join('')+
-      cal.map(row=>row.map(c=>'<span class="cd'+(setSel.has(c.d)?' on':c.on?' other':'')+(c.today?' today':'')+(c.future?' future':'')+'" title="'+dshort(c.d)+'">'+(+c.d.slice(8))+'</span>').join('')).join('')+'</div>'+
-      '<p class="muted small"><span class="lg"></span>'+esc(g.label)+' &nbsp; <span class="lg other"></span>autre activité</p></section>';
+      '<div class="rowlist prog-list">'+recent+'</div>'+(more||less?'<div class="acts-row">'+more+less+'</div>':'')+'</section>';
+    const setAll=new Set(S.workouts.map(w=>w.d).concat(S.records.map(r=>r.d)).concat(S.sets.map(x=>x.d))),setSel=new Set(es.map(e=>e.d));
+    const cm=t0.slice(0,7);
+    if(!calYM||calYM>cm)calYM=cm;
+    const grid=monthGrid(calYM,t0);
+    calSec='<section class="card"><h2>Calendrier</h2>'+calNav(calYM,'cal-prev','cal-next',calYM>=cm)+'<div class="cal" role="group" aria-label="Calendrier du mois. Les jours colorés sont ceux où tu as fait : '+esc(g.label)+'. Touche un jour pour voir le détail.">'+WKH.map(x=>'<span class="cw" aria-hidden="true">'+x+'</span>').join('')+
+      grid.map(row=>row.map(c=>'<button type="button" class="cd'+(setSel.has(c.d)?' on':setAll.has(c.d)?' other':'')+(c.inMonth?'':' out')+(c.today?' today':'')+(calDay===c.d?' sel':'')+'" data-action="cal-day" data-d="'+c.d+'"'+(c.future?' disabled':'')+' aria-label="'+esc(fullDate(c.d))+(setSel.has(c.d)?' : '+esc(g.label):setAll.has(c.d)?' : autre activité':'')+'"'+(calDay===c.d?' aria-pressed="true"':'')+'>'+(+c.d.slice(8))+'</button>').join('')).join('')+'</div>'+
+      '<p class="muted small" style="margin-top:8px"><span class="lg"></span>'+esc(g.label)+' &nbsp; <span class="lg other"></span>autre activité &nbsp; Touche un jour pour le détail.</p>'+(calDay?dayDetail(calDay):'')+'</section>';
   }else{
     prog='<section class="card"><h2>Progression</h2><div class="empty"><p>Tes séances et mesures (pompes, escalade…) apparaîtront ici avec leurs courbes et un calendrier. Crée une mission de type « Séance » ou « Mesure » dans Missions, ou ajoute une séance à la main.</p><div class="acts-row"><button class="btn small" data-action="new-workout">Ajouter une séance</button><button class="btn small ghost" data-action="load-ex">Voir avec des exemples</button></div></div></section>';
   }
@@ -1486,12 +1548,13 @@ const EFFORT=['Non précisé','Très facile','Très facile','Facile','Facile','M
 const effTxt=n=>n?n+'/10 · '+EFFORT[n]:EFFORT[0];
 function linkInfo(t,d){
   if(t.type==='weigh'){const w=S.weights.find(x=>x.d===d&&x.t===t.id);return w?fmt(w.kg)+' kg'+(w.fat!=null?' · '+fmt(w.fat)+' %':''):''}
-  if(t.type==='metric'){const r=S.records.find(x=>x.d===d&&x.t===t.id);return r?fmt(r.value,r.value%1?1:0)+' '+r.unit:''}
+  if(t.type==='metric'){const rs=S.records.filter(x=>x.d===d&&x.t===t.id);return rs.length?rs.map(r=>fmt(r.value,r.value%1?1:0)).join(' · ')+' '+rs[0].unit:''}
   if(t.type==='workout'){const w=S.workouts.find(x=>x.d===d&&x.t===t.id);return w?w.min+' min'+(w.effort?' · effort '+w.effort+'/10':''):''}
   return '';
 }
 function unlinkTask(e){
   const t=e&&e.t?findTask(e.t):null;
+  if(e&&S.records.some(x=>x.t===e.t&&x.d===e.d))return;
   if(t&&t.status[e.d]==='done')delete t.status[e.d];
 }
 function removeLinked(t,d){
@@ -1517,11 +1580,13 @@ function openLog(t,d){
       '<p class="muted small">La masse grasse est facultative. Les valeurs rejoignent ta courbe dans Évolution.</p>';
   }else if(t.type==='metric'){
     const m=t.metric||{name:'Mesure',unit:''},recs=S.records.filter(r=>r.name===m.name).sort((a,c)=>a.d<c.d?-1:1);
-    const cur=recs.find(r=>r.t===t.id&&r.d===d)||null,prev=recs.filter(r=>r.d<d).pop();
-    const best=recs.length?Math.max.apply(null,recs.map(r=>r.value)):null;
+    const mine=recs.filter(r=>r.t===t.id&&r.d===d),prev=recs.filter(r=>r.d<d).pop();
+    const best=recs.length?Math.max.apply(null,recs.map(r=>r.value)):null,vf=v=>fmt(v,v%1?1:0);
     first='lg-val';
-    b+='<div class="fld"><label for="lg-val">'+esc(m.name)+(m.unit?' ('+esc(m.unit)+')':'')+'</label><input id="lg-val" type="text" inputmode="decimal" autocomplete="off" placeholder="'+(prev?fmt(prev.value,prev.value%1?1:0):'30')+'" value="'+(cur?fmt(cur.value,cur.value%1?1:0):'')+'"></div>'+
-      '<p class="muted small">'+(prev?'Dernière fois : '+fmt(prev.value,prev.value%1?1:0)+' '+esc(m.unit)+' ('+dlabel(prev.d).toLowerCase()+')':'Première saisie pour cette mesure.')+(best!==null?' · Record : '+fmt(best,best%1?1:0)+' '+esc(m.unit):'')+'</p>';
+    b+=(mine.length?'<div class="rowlist">'+mine.map((r,i)=>'<div class="r"><span>Série '+(i+1)+' : <strong>'+vf(r.value)+' '+esc(m.unit)+'</strong></span><button type="button" class="link-btn" data-action="lg-del-rec" data-id="'+r.id+'" aria-label="Retirer la série '+(i+1)+'">Retirer</button></div>').join('')+'</div>':'')+
+      '<div class="fld"><label for="lg-val">'+esc(m.name)+(m.unit?' ('+esc(m.unit)+')':'')+(mine.length?' · série '+(mine.length+1):'')+'</label><input id="lg-val" type="text" inputmode="decimal" autocomplete="off" placeholder="'+(prev?vf(prev.value):'30')+'" value=""></div>'+
+      '<div><button type="button" class="btn small ghost" data-action="lg-add-rec">+ Ajouter une autre série</button></div>'+
+      '<p class="muted small">'+(prev?'Dernière fois : '+vf(prev.value)+' '+esc(m.unit)+' ('+dlabel(prev.d).toLowerCase()+')':'Première saisie pour cette mesure.')+(best!==null?' · Record : '+vf(best)+' '+esc(m.unit):'')+'</p>';
   }else if(t.type==='workout'){
     const ids=(t.stepsDone&&t.stepsDone[d])||[],cur=S.workouts.find(w=>w.t===t.id&&w.d===d)||null;
     first=t.steps.length?'':'lg-min';
@@ -1556,10 +1621,8 @@ function saveLog(){
     S.weights=upsertWeight(S.weights,d,kg,false,Object.assign({t:t.id},fat!==null?{fat:fat}:{}));
     msg='Pesée ajoutée à ta courbe';
   }else if(t.type==='metric'){
-    const m=t.metric||{name:'Mesure',unit:''},v=Math.round(parseFloat($('lg-val').value.trim().replace(',','.'))*10)/10;
-    if(!(v>0&&v<=100000)){logErr('Entre un nombre supérieur à 0.','lg-val');return}
-    S.records=S.records.filter(r=>!(r.t===t.id&&r.d===d));
-    S.records.push({id:uid(),d:d,name:m.name,unit:m.unit,value:v,t:t.id,ex:false});
+    const have=S.records.some(r=>r.t===t.id&&r.d===d),raw=$('lg-val').value.trim();
+    if(raw||!have){if(!addRecord(t,d,raw))return}
     msg='Mesure enregistrée dans Sport';
   }else if(t.type==='workout'){
     const min=parseInt($('lg-min').value,10);
@@ -1904,13 +1967,13 @@ function exCard(){
   const lab=m=>timed?(m==='r'?'Durée max':'Volume'):({w:'Charge max',e:'1RM estimé',r:'Répétitions max',v:'Volume'})[m];
   const pts=ss.map(x=>({d:x.d,v:val(x)})),vs=pts.map(x=>x.v),best=Math.max.apply(null,vs),last=vs[vs.length-1],bp=pts.find(x=>x.v===best);
   const sline=x=>x.sets.map(q=>timed?q.r+' s':(q.w>0?gr(q.w)+'×'+q.r:q.r)).join(', ');
-  const recent=ss.slice().reverse().slice(0,5).map(x=>'<div class="r"><span class="wmain"><span><strong>'+dlabel(x.d)+'</strong></span><span class="muted small">'+esc(sline(x))+'</span></span><span class="muted small" style="white-space:nowrap">'+gr(val(x))+' '+unit+'</span></div>').join('');
+  const recent=ss.slice().reverse().slice(0,exShown).map(x=>'<div class="r"><span class="wmain"><span><strong>'+dlabel(x.d)+'</strong></span><span class="muted small">'+esc(sline(x))+'</span></span><span class="muted small" style="white-space:nowrap">'+gr(val(x))+' '+unit+'</span></div>').join('');
   return '<section class="card"><h2>Exercices</h2><p class="muted small">Chaque série validée dans une séance alimente ces courbes.</p>'+
     '<div class="chips-row" role="group" aria-label="Exercice">'+list.map(x=>'<button type="button" class="qb" data-action="ex-sel" data-k="'+esc(x.key)+'" aria-pressed="'+(x.key===exSel)+'">'+esc(x.name)+'</button>').join('')+'</div>'+
     '<div class="chips-row" role="group" aria-label="Mesure">'+metrics.map(m=>'<button type="button" class="qb" data-action="ex-metric" data-v="'+m+'" aria-pressed="'+(m===exMetric)+'">'+lab(m)+'</button>').join('')+'</div>'+
     '<div class="stat3"><div><strong>'+gr(best)+'</strong><span>Record ('+unit+')</span></div><div><strong>'+gr(last)+'</strong><span>Dernière séance</span></div><div><strong>'+ss.length+'</strong><span>Séance'+(ss.length>1?'s':'')+'</span></div></div>'+
     '<p class="muted small">Record : '+gr(best)+' '+unit+', '+dlabel(bp.d).toLowerCase()+'.'+((exMetric==='e')?' Le 1RM est une estimation (charge × (1 + répétitions ÷ 30)).':'')+'</p>'+
-    '<div class="chartbox">'+lineChart(pts,unit,{label:lab(exMetric)+' : '+ex.name})+'</div><div class="rowlist">'+recent+'</div></section>';
+    '<div class="chartbox">'+lineChart(pts,unit,{label:lab(exMetric)+' : '+ex.name})+'</div><div class="rowlist">'+recent+'</div>'+(ss.length>exShown?'<div class="acts-row"><button type="button" class="btn small ghost" data-action="ex-more">Afficher plus ('+(ss.length-exShown)+')</button></div>':'')+'</section>';
 }
 function restCard(){
   return '<section class="card"><div class="wsum"><div><h2>Repos entre les séries</h2><p class="muted small">Le chrono démarre quand tu valides une série.</p></div><div class="stepper" role="group" aria-label="Durée du repos"><button class="icon-btn" data-action="rest-step" data-n="-15" aria-label="15 secondes de moins">−</button><span class="big" style="font-size:1.3rem;align-self:center;min-width:3.2ch;text-align:center">'+S.timer.rest+'<small> s</small></span><button class="icon-btn" data-action="rest-step" data-n="15" aria-label="15 secondes de plus">+</button></div></div></section>';
@@ -1922,6 +1985,7 @@ function renderTabs(){
 }
 function render(focusSel){
   const app=document.getElementById('app');
+  S.trash=purgeTrash(S.trash,today());
   let h;
   if(view==='home')h=viewHome();
   else if(view==='missions')h=viewMissions();
@@ -1938,7 +2002,7 @@ function render(focusSel){
   }
   if(focusSel){const el=app.querySelector(focusSel);if(el)el.focus()}
 }
-function go(v){view=v;cust=false;render();window.scrollTo(0,0)}
+function go(v){view=v;cust=false;uncheck=null;missCal=false;render();window.scrollTo(0,0)}
 
 let toastT=null;
 function toast(msg,act){
@@ -2209,7 +2273,7 @@ function savePg(){
 /* Gestes sur les missions : annuler, reporter, supprimer, menu */
 function snapTask(t){return {i:S.tasks.indexOf(t),data:JSON.parse(JSON.stringify(t))}}
 function undoTask(sn,mode){
-  if(mode==='del')S.tasks.splice(Math.min(sn.i,S.tasks.length),0,sn.data);
+  if(mode==='del'){S.tasks.splice(Math.min(sn.i,S.tasks.length),0,sn.data);S.trash=S.trash.filter(x=>x.task.id!==sn.data.id)}
   else{const k=S.tasks.findIndex(x=>x.id===sn.data.id);if(k>=0)S.tasks[k]=sn.data}
   save();render();
 }
@@ -2228,20 +2292,77 @@ function doMove(id,nd){
 function doDelete(id){
   const t=findTask(id);if(!t)return;
   const sn=snapTask(t);
-  S.tasks=S.tasks.filter(x=>x.id!==id);save();render();
-  toast('Mission supprimée',{label:'Annuler',fn:function(){undoTask(sn,'del')}});
+  trashTask(t);S.tasks=S.tasks.filter(x=>x.id!==id);save();render();
+  toast('Mission déplacée dans la corbeille',{label:'Annuler',fn:function(){undoTask(sn,'del')}});
 }
 function openMenu(id,d){
   const t=findTask(id);if(!t)return;
   menuCtx={id:id,d:d};
   const rep=t.repeat!=='none',st=t.status[d];
   let h='<h2 id="mn-title">'+esc(t.title)+'</h2><div class="menu-list"><button type="button" class="btn ghost" data-action="m-edit">Modifier</button>';
+  if(t.type&&t.type!=='simple'&&st==='done')h+='<button type="button" class="btn ghost" data-action="m-log">Voir ou modifier la saisie</button>';
   if(!st)h+='<button type="button" class="btn ghost" data-action="m-postpone">'+(rep?'Passer ce jour':'Reporter à demain')+'</button>';
   if(!rep&&!st)h+='<div class="fld"><label for="m-date">Choisir un autre jour</label><div class="inline-form"><input id="m-date" type="date" value="'+addDays(d,1)+'"><button type="button" class="btn ghost" data-action="m-move">Déplacer</button></div></div>';
   h+='<button type="button" class="btn danger" data-action="m-delete">'+(rep?'Supprimer la série':'Supprimer')+'</button><button type="button" class="btn ghost" data-action="close6">Fermer</button></div>';
   $('mn-body').innerHTML=h;$('sheet6').hidden=false;
 }
 function closeMenu(){$('sheet6').hidden=true;menuCtx=null}
+
+/* ---------- V0.7 : corbeille, calendriers, séries multiples ---------- */
+const WKH=['L','M','M','J','V','S','D'];
+function monthLabel(ym){return cap(parseD(ym+'-01').toLocaleDateString('fr-FR',{month:'long',year:'numeric'}))}
+function calNav(ym,prevA,nextA,nextOff){
+  return '<div class="cal-nav"><button type="button" class="icon-btn" data-action="'+prevA+'" aria-label="Mois précédent">'+ico('left',18)+'</button><strong>'+monthLabel(ym)+'</strong><button type="button" class="icon-btn" data-action="'+nextA+'" aria-label="Mois suivant"'+(nextOff?' disabled':'')+'>'+ico('right',18)+'</button></div>';
+}
+function fullDate(d){return cap(parseD(d).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}))}
+function missCalendar(){
+  const t0=today(),ym=missYM||selDay.slice(0,7),grid=monthGrid(ym,t0);
+  const cell=c=>{
+    const all=dayTasks(S,c.d),req=all.filter(t=>!t.optional),full=req.length>0&&req.every(t=>t.status[c.d]);
+    return '<button type="button" class="cd'+(c.inMonth?'':' out')+(all.length?' has':'')+(full?' full':'')+(c.today?' today':'')+(c.d===selDay?' sel':'')+'" data-action="miss-day" data-d="'+c.d+'" aria-label="'+esc(fullDate(c.d))+(all.length?' : '+all.length+' mission'+(all.length>1?'s':''):'')+'"'+(c.d===selDay?' aria-pressed="true"':'')+'>'+(+c.d.slice(8))+'</button>';
+  };
+  return '<section class="card">'+calNav(ym,'miss-prev','miss-next',false)+'<div class="cal mcal" role="group" aria-label="Choisir un jour">'+WKH.map(x=>'<span class="cw" aria-hidden="true">'+x+'</span>').join('')+grid.map(r=>r.map(cell).join('')).join('')+'</div>'+
+    '<p class="muted small" style="margin-top:8px"><span class="lg"></span>Missions du jour toutes faites. Le point marque un jour avec des missions.</p>'+
+    '<div class="acts-row"><button type="button" class="btn small ghost" data-action="miss-today">Aujourd’hui</button><button type="button" class="btn small ghost" data-action="miss-cal">Fermer</button></div></section>';
+}
+function dayDetail(d){
+  const ws=S.workouts.filter(w=>w.d===d),rs=S.records.filter(r=>r.d===d),ss=S.sets.filter(x=>x.d===d);
+  const head='<h3 class="small" style="font-weight:600">'+esc(fullDate(d))+'</h3>';
+  if(!ws.length&&!rs.length&&!ss.length)return '<div class="daydet">'+head+'<p class="muted small">Aucune séance ni mesure ce jour-là.</p></div>';
+  const vf=v=>fmt(v,v%1?1:0);
+  let h='';
+  ws.forEach(w=>{h+='<button type="button" class="r wrow" data-action="edit-workout" data-id="'+w.id+'"><span class="wmain"><span><strong>'+esc(wname(w))+'</strong><span class="muted small"> · '+w.min+' min'+(w.effort?' · effort '+w.effort+'/10':'')+'</span></span>'+((w.title&&w.title!==wname(w))?'<span class="muted small wnote">'+esc(w.title)+'</span>':'')+'</span></button>'});
+  const byRec={};rs.forEach(r=>{(byRec[r.name]=byRec[r.name]||{u:r.unit,v:[]}).v.push(r.value)});
+  Object.keys(byRec).forEach(n=>{h+='<div class="r"><span><strong>'+esc(n)+'</strong></span><span class="muted small">'+byRec[n].v.map(vf).join(' · ')+' '+esc(byRec[n].u)+'</span></div>'});
+  const byEx={},ord=[];ss.forEach(x=>{if(!byEx[x.name]){byEx[x.name]=[];ord.push(x.name)}byEx[x.name].push(x.k==='t'?x.r+' s':(x.w>0?gr(x.w)+'×'+x.r:String(x.r)))});
+  ord.forEach(n=>{h+='<div class="r"><span><strong>'+esc(n)+'</strong></span><span class="muted small">'+esc(byEx[n].join(', '))+'</span></div>'});
+  return '<div class="daydet">'+head+'<div class="rowlist">'+h+'</div></div>';
+}
+function trashTask(t){S.trash.push({task:JSON.parse(JSON.stringify(t)),at:today()})}
+function openTrash(){renderTrash();$('sheet7').hidden=false}
+function closeTrash(){$('sheet7').hidden=true}
+function renderTrash(){
+  const t0=today(),tr=S.trash.slice().reverse();
+  $('tr-body').innerHTML='<h2 id="tr-title">Corbeille</h2><p class="muted small">Les missions supprimées restent ici '+TRASH_DAYS+' jours, puis disparaissent pour de bon.</p>'+
+    (tr.length?'<div class="rowlist">'+tr.map(x=>'<div class="r"><span class="wmain"><span><strong>'+esc(x.task.title)+'</strong></span><span class="muted small">Supprimée '+esc(dlabel(x.at).toLowerCase())+' · disparaît dans '+trashDaysLeft(x.at,t0)+' j'+(x.task.repeat==='daily'?' · chaque jour':x.task.repeat==='weekly'?' · chaque semaine':'')+'</span></span><span class="tr-acts"><button type="button" class="btn small" data-action="t-restore" data-id="'+x.task.id+'">Restaurer</button><button type="button" class="link-btn" data-action="t-purge" data-id="'+x.task.id+'">Supprimer</button></span></div>').join('')+'</div><div class="acts-row"><button type="button" class="btn danger small" data-action="t-empty">Vider la corbeille</button></div>':'<div class="empty"><p>La corbeille est vide.</p></div>')+
+    '<div class="acts-row"><button type="button" class="btn ghost" data-action="close7">Fermer</button></div>';
+}
+function restoreTrash(id){
+  const k=S.trash.findIndex(x=>x.task.id===id);if(k<0)return;
+  const t=S.trash[k].task;S.trash.splice(k,1);
+  if(!S.tasks.some(x=>x.id===t.id)){t.status=t.status||{};S.tasks.push(t)}
+  save();render();renderTrash();toast('Mission restaurée');
+}
+function trashCard(){
+  const n=S.trash.length;
+  return '<section class="card"><h2>Corbeille</h2><p class="muted small">Les missions supprimées sont gardées '+TRASH_DAYS+' jours avant d’être effacées pour de bon. Tu peux les restaurer pendant ce délai.</p><div class="acts-row"><button class="btn small ghost" data-action="open-trash">Ouvrir la corbeille ('+n+')</button></div></section>';
+}
+function addRecord(t,d,raw){
+  const m=t.metric||{name:'Mesure',unit:''},v=Math.round(parseFloat(String(raw).replace(',','.'))*10)/10;
+  if(!(v>0&&v<=100000)){logErr('Entre un nombre supérieur à 0.','lg-val');return false}
+  S.records.push({id:uid(),d:d,name:m.name,unit:m.unit,value:v,t:t.id,ex:false});
+  return true;
+}
 
 /* ---------- Actions ---------- */
 document.addEventListener('click',function(e){
@@ -2253,9 +2374,41 @@ document.addEventListener('click',function(e){
     case 'new':openSheet(null);break;
     case 'close':closeSheet();break;
     case 'edit':{const t=findTask(id);if(t){if(t.type==='workout')openLog(t,d);else openSheet(t,d)}break}
-    case 'toggle':{const t=findTask(id);if(t){
+    case 'toggle':{const t=findTask(id);if(!t)break;
+      if(t.status[d]==='done'){
+        uncheck={id:id,d:d};clearTimeout(unT);unT=setTimeout(function(){uncheck=null;render()},6000);
+        render('[data-action="uncheck-yes"][data-id="'+id+'"]');break}
+      uncheck=null;
       if(t.type&&t.type!=='simple'){openLog(t,d);break}
-      toggleDone(t,d);save();render('[data-action="toggle"][data-id="'+id+'"]')}break}
+      toggleDone(t,d);save();render('[data-action="toggle"][data-id="'+id+'"]');break}
+    case 'uncheck-yes':{const t=findTask(id);clearTimeout(unT);uncheck=null;
+      if(t){if(t.type&&t.type!=='simple')removeLinked(t,d);delete t.status[d];save();render();toast('Mission décochée')}break}
+    case 'uncheck-no':clearTimeout(unT);uncheck=null;render();break;
+    case 'm-log':{const t=menuCtx&&findTask(menuCtx.id),dd=menuCtx&&menuCtx.d;if(t){closeMenu();openLog(t,dd)}break}
+    case 'lg-add-rec':{const t=logCtx&&findTask(logCtx.id),dd=logCtx&&logCtx.date;if(!t)break;
+      if(addRecord(t,dd,$('lg-val').value.trim())){t.status[dd]='done';delete t.carried;save();render();openLog(t,dd);toast('Série ajoutée')}break}
+    case 'lg-del-rec':{const t=logCtx&&findTask(logCtx.id),dd=logCtx&&logCtx.date;if(!t)break;
+      S.records=S.records.filter(r=>r.id!==id);
+      if(!S.records.some(r=>r.t===t.id&&r.d===dd))delete t.status[dd];
+      save();render();openLog(t,dd);break}
+    case 'miss-cal':missCal=!missCal;if(missCal)missYM=selDay.slice(0,7);render();break;
+    case 'miss-prev':missYM=shiftMonth(missYM||selDay.slice(0,7),-1);render();break;
+    case 'miss-next':missYM=shiftMonth(missYM||selDay.slice(0,7),1);render();break;
+    case 'miss-today':selDay=today();missCal=false;render();window.scrollTo(0,0);break;
+    case 'miss-day':selDay=b.dataset.d;missCal=false;render();window.scrollTo(0,0);break;
+    case 'cal-prev':calYM=shiftMonth(calYM||today().slice(0,7),-1);calDay=null;render();break;
+    case 'cal-next':if((calYM||today().slice(0,7))<today().slice(0,7)){calYM=shiftMonth(calYM,1);calDay=null;render()}break;
+    case 'cal-day':calDay=calDay===b.dataset.d?null:b.dataset.d;render('[data-action="cal-day"][data-d="'+b.dataset.d+'"]');break;
+    case 'sp-range':spRng=b.dataset.v;spShown=6;render();break;
+    case 'sp-more':spShown+=20;render();break;
+    case 'sp-less':spShown=6;render();break;
+    case 'sess-more':spSessN+=20;render();break;
+    case 'ex-more':exShown+=10;render();break;
+    case 'open-trash':openTrash();break;
+    case 'close7':closeTrash();break;
+    case 't-restore':restoreTrash(id);break;
+    case 't-purge':arm(b,'Confirmer',function(){S.trash=S.trash.filter(x=>x.task.id!==id);save();render();renderTrash();toast('Supprimée définitivement')});break;
+    case 't-empty':arm(b,'Confirmer : tout supprimer',function(){S.trash=[];save();render();renderTrash();toast('Corbeille vidée')});break;
     case 'close3':closeLog();break;
     case 'log-edit':{const t=logCtx&&findTask(logCtx.id),dd=logCtx&&logCtx.date;if(t){closeLog();openSheet(t,dd)}break}
     case 'log-undo':{
@@ -2266,7 +2419,7 @@ document.addEventListener('click',function(e){
     case 'st-add':stepsDraft.push({id:uid(),title:'',target:''});renderStepsEditor();{const el=$('st-t-'+(stepsDraft.length-1));if(el)el.focus()}break;
     case 'st-del':stepsDraft.splice(+b.dataset.i,1);renderStepsEditor();break;
     case 'model':{const m=MODELS[b.dataset.v];if(m){stepsDraft=m.map((x,i)=>({id:uid()+i,title:x[0],target:x[1]}));renderStepsEditor();if(!$('f-title').value.trim())$('f-title').value='Séance '+b.dataset.v}break}
-    case 'sp-sel':spSel=b.dataset.k;render();break;
+    case 'sp-sel':spSel=b.dataset.k;spShown=6;render();break;
     case 'wmetric':wmetric=b.dataset.v;render();break;
     case 'del-record':arm(b,'Confirmer',function(){const r=S.records.find(x=>x.id===id);S.records=S.records.filter(x=>x.id!==id);unlinkTask(r);save();render();toast('Saisie supprimée')});break;
     case 'unskip':{const t=findTask(id);if(t){delete t.status[d];save();render()}break}
@@ -2279,7 +2432,7 @@ document.addEventListener('click',function(e){
       break}
     case 'delete':
       if(!editing)break;
-      arm(b,'Confirmer la suppression',function(){S.tasks=S.tasks.filter(t=>t.id!==editing.id);save();closeSheet();render();toast('Mission supprimée')});
+      arm(b,'Confirmer la suppression',function(){const tid=editing.id;closeSheet();doDelete(tid)});
       break;
     case 'keep-examples':S.tasks.forEach(t=>{t.example=false});save();render();break;
     case 'del-examples':S.tasks=S.tasks.filter(t=>!t.example);save();render();toast('Exemples supprimés');break;
@@ -2308,7 +2461,7 @@ document.addEventListener('click',function(e){
     case 'tm-step':timerStart(+b.dataset.secs,b.dataset.label);break;
     case 'tm-add':if(tm){tm.end+=15000;tmTick()}break;
     case 'tm-stop':timerStop();break;
-    case 'ex-sel':exSel=b.dataset.k;render();break;
+    case 'ex-sel':exSel=b.dataset.k;exShown=5;render();break;
     case 'ex-metric':exMetric=b.dataset.v;render();break;
     case 'rest-step':S.timer.rest=Math.min(300,Math.max(30,S.timer.rest+(+b.dataset.n)));save();render();break;
     case 'auto':{S.char.auto=!S.char.auto;const l=bodyLevels(S,today());S.char.seen={f:l.f,m:l.m};save();render();toast(S.char.auto?'Silhouette automatique activée':'Silhouette en réglage manuel');break}
@@ -2357,7 +2510,7 @@ document.addEventListener('click',function(e){
     case 'hide-types':closeSheet();go('settings');break;
     case 'download':downloadBackup();break;
     case 'restore':arm(b,'Confirmer le remplacement',restoreBackup);break;
-    case 'wipe':arm(b,'Confirmer : tout effacer',function(){S={v:1,rest:{},char:Object.assign({},S.char,{ref:null}),weights:[],workouts:[],records:[],foods:[],meals:[],recipes:[],sets:[],timer:S.timer,nut:{goal:{kcal:null,p:null,g:null,l:null}},goal:S.goal,layout:S.layout,hideTypes:S.hideTypes,programs:S.programs,wk:S.wk,tasks:[]};save();toast('Données effacées');go('home')});break;
+    case 'wipe':arm(b,'Confirmer : tout effacer',function(){S={v:1,rest:{},char:Object.assign({},S.char,{ref:null}),weights:[],workouts:[],records:[],foods:[],meals:[],recipes:[],sets:[],timer:S.timer,nut:{goal:{kcal:null,p:null,g:null,l:null}},goal:S.goal,layout:S.layout,hideTypes:S.hideTypes,programs:S.programs,trash:[],wk:S.wk,tasks:[]};save();toast('Données effacées');go('home')});break;
   }
 });
 document.addEventListener('input',function(e){
@@ -2469,7 +2622,7 @@ $('wk-form').addEventListener('submit',function(e){e.preventDefault();saveWorkou
 document.addEventListener('pointermove',onChart);document.addEventListener('pointerdown',onChart);document.addEventListener('pointerout',onChartOut);
 document.addEventListener('keydown',function(e){
   if(e.key==='Enter'&&e.target.closest&&e.target.closest('.sets-in')){e.preventDefault();const bt=e.target.closest('.sets-in').querySelector('[data-action=set-add]');if(bt)bt.click();return}
-  if(e.key==='Escape'){if(!$('sheet').hidden)closeSheet();if(!$('sheet2').hidden)closeWorkout();if(!$('sheet3').hidden)closeLog();if(!$('sheet4').hidden)closeN();if(!$('sheet5').hidden)closePg();if(!$('sheet6').hidden)closeMenu()}});
+  if(e.key==='Escape'){if(!$('sheet').hidden)closeSheet();if(!$('sheet2').hidden)closeWorkout();if(!$('sheet3').hidden)closeLog();if(!$('sheet4').hidden)closeN();if(!$('sheet5').hidden)closePg();if(!$('sheet6').hidden)closeMenu();if(!$('sheet7').hidden)closeTrash()}});
 document.addEventListener('visibilitychange',function(){
   tmTick();
   if(document.visibilityState==='visible'){
